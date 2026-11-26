@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ScriptureVoice AI — Live Scripture Listener & Stage</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Crimson Pro for classic Scripture typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;0,700;1,400&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        serif: ['Crimson Pro', 'Georgia', 'serif'],
+                    },
+                    colors: {
+                        sanctuary: {
+                            950: '#0b0a09',
+                            900: '#141210',
+                            850: '#1c1916',
+                            800: '#26221e',
+                            700: '#36302a',
+                            gold: '#d4a359',
+                            goldLight: '#ebd09e',
+                            goldDark: '#9e7332',
+                        }
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'wave': 'wave 1.2s ease-in-out infinite',
+                    },
+                    keyframes: {
+                        wave: {
+                            '0%, 100%': { transform: 'scaleY(0.35)' },
+                            '50%': { transform: 'scaleY(1)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom scrollbar for dark sanctuary look */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #141210;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #36302a;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #d4a359;
+        }
+        .glass-panel {
+            background: rgba(28, 25, 22, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(212, 163, 89, 0.14);
+        }
+        .gold-glow {
+            box-shadow: 0 0 35px -10px rgba(212, 163, 89, 0.25);
+        }
+        .mic-pulse-ring {
+            animation: micRing 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+        }
+        @keyframes micRing {
+            0% { transform: scale(0.95); opacity: 0.75; }
+            70% { transform: scale(1.45); opacity: 0; }
+            100% { transform: scale(1.45); opacity: 0; }
+        }
+
+        /* Transparent OBS / NDI Lower-Third Overlay Mode */
+        body.obs-overlay-mode {
+            background: transparent !important;
+            background-color: rgba(0, 0, 0, 0) !important;
+            overflow: hidden !important;
+        }
+        body.obs-overlay-mode header,
+        body.obs-overlay-mode main,
+        body.obs-overlay-mode #toast-container,
+        body.obs-overlay-mode #projection-modal {
+            display: none !important;
+        }
+        body.obs-overlay-mode #obs-lower-third-stage {
+            display: flex !important;
+        }
+        .obs-text-shadow {
+            text-shadow: 0 2px 12px rgba(0, 0, 0, 0.95), 0 1px 3px rgba(0, 0, 0, 1);
+        }
+        .obs-slide-enter {
+            animation: obsSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes obsSlideUp {
+            from { opacity: 0; transform: translateY(18px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="bg-sanctuary-950 text-stone-100 font-sans min-h-screen flex flex-col selection:bg-sanctuary-gold/30 selection:text-sanctuary-goldLight overflow-x-hidden">
+
+    <!-- OBS / NDI Transparent Lower-Third Output Stage (Active when ?overlay=1 or toggled) -->
+    <div id="obs-lower-third-stage" class="hidden fixed inset-0 pointer-events-none flex-col justify-end items-center pb-8 px-6 sm:px-14 z-50">
+        <div id="obs-card" class="hidden max-w-5xl w-full rounded-2xl bg-black/75 border-l-4 border-sanctuary-gold px-7 py-5 shadow-2xl backdrop-blur-md transition-all duration-200">
+            <div class="flex items-center justify-between gap-3 mb-1.5">
+                <div class="flex items-center gap-2.5">
+                    <span id="obs-ref" class="text-sanctuary-gold font-bold text-lg sm:text-2xl tracking-wide uppercase obs-text-shadow"></span>
+                    <span id="obs-trans" class="text-xs sm:text-sm font-bold px-2 py-0.5 rounded bg-sanctuary-gold/20 text-sanctuary-goldLight border border-sanctuary-gold/40"></span>
+                </div>
+                <span class="text-[10px] uppercase tracking-widest text-stone-400/70 font-semibold">Live Scripture</span>
+            </div>
+            <p id="obs-text" class="font-serif text-xl sm:text-3xl md:text-4xl text-white leading-snug obs-text-shadow"></p>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container (Replaces alert()) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Fullscreen Projection Modal -->
+    <div id="projection-modal" class="fixed inset-0 z-50 bg-black hidden flex-col items-center justify-center p-8 sm:p-16 text-center select-none">
+        <button id="close-projection-btn" class="absolute top-6 right-6 p-3 rounded-full bg-white/10 hover:bg-white/20 text-stone-300 hover:text-white transition flex items-center gap-2 text-sm">
+            <i data-lucide="minimize-2" class="w-4 h-4"></i>
+            <span>Exit Stage (Esc)</span>
+        </button>
+        <div class="max-w-5xl mx-auto space-y-8">
+            <p id="proj-verse-text" class="font-serif text-3xl sm:text-5xl md:text-6xl leading-tight text-stone-50 font-normal tracking-wide"></p>
+            <div class="flex items-center justify-center gap-3 text-sanctuary-gold text-xl sm:text-3xl font-semibold tracking-wider uppercase">
+                <span id="proj-verse-ref"></span>
+                <span class="text-stone-600">•</span>
+                <span id="proj-verse-trans" class="text-lg sm:text-2xl font-normal text-stone-400"></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Navigation Header -->
+    <header class="border-b border-stone-800/80 bg-sanctuary-900/90 sticky top-0 z-30 backdrop-blur-md">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <!-- Brand -->
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sanctuary-gold to-sanctuary-goldDark flex items-center justify-center text-sanctuary-950 shadow-lg">
+                    <i data-lucide="book-open" class="w-5 h-5 stroke-[2.2]"></i>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-stone-100 flex items-center gap-2">
+                        ScriptureVoice <span class="text-xs font-semibold uppercase tracking-widest px-2 py-0.5 rounded-full bg-sanctuary-gold/15 text-sanctuary-gold border border-sanctuary-gold/30">AI</span>
+                    </h1>
+                    <p class="text-[11px] text-stone-400 hidden sm:block">Real-time Voice Scripture Recognition & Live Stage</p>
+                </div>
+            </div>
+
+            <!-- Live Status Pill & Auto-Select Toggle -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <button id="obs-overlay-btn" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sanctuary-850 hover:bg-sanctuary-800 border border-sanctuary-gold/40 text-xs font-semibold text-sanctuary-goldLight transition" title="Open transparent OBS / NDI Browser Source window">
+                    <i data-lucide="tv" class="w-3.5 h-3.5 text-sanctuary-gold"></i>
+                    <span>OBS / NDI Overlay</span>
+                </button>
+
+                <label class="flex items-center gap-2 cursor-pointer text-xs sm:text-sm text-stone-300 select-none bg-sanctuary-850 px-3 py-1.5 rounded-xl border border-stone-800 hover:border-stone-700 transition">
+                    <input type="checkbox" id="auto-select-toggle" checked class="accent-sanctuary-gold w-4 h-4 rounded cursor-pointer">
+                    <span>Auto-select #1</span>
+                </label>
+
+                <div id="status-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-stone-800/90 border border-stone-700/80 text-xs font-medium text-stone-300">
+                    <span id="status-dot" class="w-2 h-2 rounded-full bg-stone-500"></span>
+                    <span id="status-text">Standby</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Grid -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- LEFT COLUMN: Voice Listener, Transcript, Input & AI Matches (5 cols on lg) -->
+        <div class="lg:col-span-5 flex flex-col gap-5">
+
+            <!-- Voice Capture & Live Transcript Card -->
+            <section class="glass-panel rounded-2xl p-5 shadow-xl relative overflow-hidden">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="mic" class="w-4 h-4 text-sanctuary-gold"></i>
+                        <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-300">Voice Listener</h2>
+                    </div>
+                    <span id="speech-support-badge" class="text-[11px] text-stone-400">Ready</span>
+                </div>
+
+                <!-- Mic Control & Animated Waveform -->
+                <div class="flex flex-col items-center justify-center py-4 px-3 rounded-xl bg-sanctuary-950/70 border border-stone-800/80 mb-4">
+                    <div class="relative flex items-center justify-center mb-3">
+                        <div id="mic-ring" class="hidden absolute inset-0 rounded-full bg-sanctuary-gold/40 mic-pulse-ring"></div>
+                        <button id="mic-toggle-btn" class="relative z-10 w-16 h-16 rounded-full bg-gradient-to-b from-sanctuary-gold to-sanctuary-goldDark hover:from-sanctuary-goldLight hover:to-sanctuary-gold text-sanctuary-950 flex items-center justify-center shadow-lg transition-all duration-200 active:scale-95 focus:outline-none focus:ring-2 focus:ring-sanctuary-gold/50" title="Start or Stop Voice Listening">
+                            <i id="mic-icon" data-lucide="mic" class="w-7 h-7 stroke-[2.2]"></i>
+                        </button>
+                    </div>
+
+                    <!-- Equalizer Bars -->
+                    <div id="waveform-bars" class="flex items-center justify-center gap-1.5 h-6 mb-2 opacity-30 transition-opacity duration-300">
+                        <span class="w-1 h-full bg-sanctuary-gold rounded-full animate-wave" style="animation-delay: 0.0s"></span>
+                        <span class="w-1 h-full bg-sanctuary-gold rounded-full animate-wave" style="animation-delay: 0.2s"></span>
+                        <span class="w-1 h-full bg-sanctuary-gold rounded-full animate-wave" style="animation-delay: 0.4s"></span>
+                        <span class="w-1 h-full bg-sanctuary-gold rounded-full animate-wave" style="animation-delay: 0.1s"></span>
+                        <span class="w-1 h-full bg-sanctuary-gold rounded-full animate-wave" style="animation-delay: 0.3s"></span>
+                        <span class="w-1 h-full bg-sanctuary-gold rounded-full animate-wave" style="animation-delay: 0.5s"></span>
+                        <span class="w-1 h-full bg-sanctuary-gold rounded-full animate-wave" style="animation-delay: 0.15s"></span>
+                    </div>
+
+                    <p id="mic-helper-text" class="text-xs text-stone-400 text-center">Tap microphone and quote or paraphrase any scripture</p>
+                </div>
+
+                <!-- Live Transcript Box -->
+                <div class="mb-4">
+                    <div class="flex items-center justify-between text-xs text-stone-400 mb-1.5">
+                        <span>Live Transcript / Captured Phrase</span>
+                        <button id="clear-transcript-btn" class="hover:text-sanctuary-gold transition text-[11px]">Clear</button>
+                    </div>
+                    <div id="live-transcript-box" class="min-h-[64px] max-h-[110px] overflow-y-auto p-3 rounded-xl bg-sanctuary-900 border border-stone-800 text-sm text-stone-200 italic leading-relaxed">
+                        <span class="text-stone-500 not-italic">Spoken words will appear here automatically...</span>
+                    </div>
+                </div>
+
+                <!-- Manual Text Input Fallback -->
+                <form id="manual-search-form" class="flex gap-2">
+                    <input
+                        type="text"
+                        id="manual-quote-input"
+                        placeholder="Or type/paste a scripture quote or topic..."
+                        class="flex-1 bg-sanctuary-900 border border-stone-700/80 focus:border-sanctuary-gold rounded-xl px-3.5 py-2.5 text-sm text-stone-100 placeholder-stone-500 focus:outline-none transition"
+                    >
+                    <button type="submit" class="px-4 py-2.5 rounded-xl bg-stone-800 hover:bg-sanctuary-gold hover:text-sanctuary-950 text-stone-200 font-medium text-sm transition flex items-center gap-1.5 shrink-0 border border-stone-700 hover:border-sanctuary-gold">
+                        <i data-lucide="sparkles" class="w-4 h-4"></i>
+                        <span>Find</span>
+                    </button>
+                </form>
+
+                <!-- Sample Voice Prompts for Instant Testing -->
+                <div class="mt-4 pt-3.5 border-t border-stone-800/80">
+                    <p class="text-[11px] uppercase tracking-wider text-stone-400 mb-2 font-medium">Try Instant Sample Prompts:</p>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button type="button" class="sample-prompt-btn text-xs px-2.5 py-1.5 rounded-lg bg-sanctuary-850 hover:bg-sanctuary-800 text-stone-300 hover:text-sanctuary-goldLight border border-stone-800 transition text-left" data-quote="Though I walk through the valley of the shadow of death I will fear no evil">
+                            "Valley of the shadow of death..."
+                        </button>
+                        <button type="button" class="sample-prompt-btn text-xs px-2.5 py-1.5 rounded-lg bg-sanctuary-850 hover:bg-sanctuary-800 text-stone-300 hover:text-sanctuary-goldLight border border-stone-800 transition text-left" data-quote="Faith without works is dead">
+                            "Faith without works is dead"
+                        </button>
+                        <button type="button" class="sample-prompt-btn text-xs px-2.5 py-1.5 rounded-lg bg-sanctuary-850 hover:bg-sanctuary-800 text-stone-300 hover:text-sanctuary-goldLight border border-stone-800 transition text-left" data-quote="Love is patient and kind it does not envy or boast">
+                            "Love is patient and kind..."
+                        </button>
+                        <button type="button" class="sample-prompt-btn text-xs px-2.5 py-1.5 rounded-lg bg-sanctuary-850 hover:bg-sanctuary-800 text-stone-300 hover:text-sanctuary-goldLight border border-stone-800 transition text-left" data-quote="I can do all things through Christ who strengthens me">
+                            "All things through Christ..."
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- AI Closest Matches List -->
+            <section class="glass-panel rounded-2xl p-5 shadow-xl flex-1 flex flex-col">
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="layers" class="w-4 h-4 text-sanctuary-gold"></i>
+                        <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-300">Closest Matches</h2>
+                    </div>
+                    <span id="matches-count-label" class="text-xs text-stone-400">Awaiting quote</span>
+                </div>
+
+                <!-- Loading Skeleton -->
+                <div id="matches-loading" class="hidden space-y-3 my-2">
+                    <div class="p-4 rounded-xl bg-sanctuary-900/90 border border-stone-800 animate-pulse space-y-2">
+                        <div class="flex justify-between">
+                            <div class="h-4 w-28 bg-stone-800 rounded"></div>
+                            <div class="h-4 w-14 bg-stone-800 rounded-full"></div>
+                        </div>
+                        <div class="h-3 w-full bg-stone-800 rounded"></div>
+                        <div class="h-3 w-4/5 bg-stone-800 rounded"></div>
+                    </div>
+                    <div class="p-4 rounded-xl bg-sanctuary-900/90 border border-stone-800 animate-pulse space-y-2">
+                        <div class="flex justify-between">
+                            <div class="h-4 w-32 bg-stone-800 rounded"></div>
+                            <div class="h-4 w-14 bg-stone-800 rounded-full"></div>
+                        </div>
+                        <div class="h-3 w-full bg-stone-800 rounded"></div>
+                    </div>
+                </div>
+
+                <!-- Candidate Cards Container -->
+                <div id="matches-list" class="space-y-2.5 overflow-y-auto pr-1 flex-1">
+                    <div class="h-40 flex flex-col items-center justify-center text-center p-4 border border-dashed border-stone-800 rounded-xl text-stone-500">
+                        <i data-lucide="quote" class="w-7 h-7 mb-2 opacity-40"></i>
+                        <p class="text-sm">Speak a scripture or click a sample prompt above to see ranked AI matches.</p>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- RIGHT COLUMN: Selected Verse Stage & History (7 cols on lg) -->
+        <div class="lg:col-span-7 flex flex-col gap-5">
+
+            <!-- Prominent Selected Verse Display Card -->
+            <section class="glass-panel rounded-2xl p-6 sm:p-8 shadow-2xl gold-glow flex flex-col justify-between min-h-[380px] relative">
+                <!-- Top Controls: Stage Label & Translation Switcher -->
+                <div class="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-stone-800/80">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-sanctuary-gold"></span>
+                        <h2 class="text-xs sm:text-sm font-semibold uppercase tracking-widest text-sanctuary-gold">Selected Verse Stage</h2>
+                    </div>
+
+                    <!-- Translation Switcher Pills -->
+                    <div class="flex items-center bg-sanctuary-950 p-1 rounded-xl border border-stone-800" role="group" aria-label="Bible Translation Switcher">
+                        <button type="button" class="trans-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-sanctuary-gold text-sanctuary-950" data-trans="KJV">KJV</button>
+                        <button type="button" class="trans-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-stone-400 hover:text-stone-100" data-trans="NIV">NIV</button>
+                        <button type="button" class="trans-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-stone-400 hover:text-stone-100" data-trans="ESV">ESV</button>
+                        <button type="button" class="trans-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-stone-400 hover:text-stone-100" data-trans="NLT">NLT</button>
+                    </div>
+                </div>
+
+                <!-- Scripture Display Body -->
+                <div id="stage-content" class="my-auto py-8 flex flex-col justify-center">
+                    <div id="stage-empty-state" class="text-center py-8 space-y-3">
+                        <div class="w-12 h-12 rounded-2xl bg-sanctuary-850 border border-stone-800 flex items-center justify-center mx-auto text-sanctuary-gold/70">
+                            <i data-lucide="presentation" class="w-6 h-6"></i>
+                        </div>
+                        <h3 class="text-lg font-medium text-stone-200">No Scripture Selected Yet</h3>
+                        <p class="text-sm text-stone-400 max-w-md mx-auto">
+                            Choose any matched verse on the left—or enable Auto-select—to project it onto this stage and switch translations seamlessly.
+                        </p>
+                    </div>
+
+                    <div id="stage-verse-container" class="hidden space-y-6">
+                        <div class="relative">
+                            <i data-lucide="quote" class="w-8 h-8 text-sanctuary-gold/20 absolute -top-4 -left-2"></i>
+                            <blockquote id="selected-verse-text" class="font-serif text-2xl sm:text-3xl md:text-4xl text-stone-50 leading-relaxed pl-4 border-l-2 border-sanctuary-gold/60 transition-opacity duration-200">
+                            </blockquote>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-4 pt-2">
+                            <div>
+                                <div class="flex items-center gap-2.5">
+                                    <span id="selected-verse-ref" class="text-lg sm:text-xl font-bold text-sanctuary-gold tracking-wide"></span>
+                                    <span id="selected-verse-trans-badge" class="text-xs font-semibold px-2 py-0.5 rounded bg-stone-800 text-stone-300 border border-stone-700">KJV</span>
+                                </div>
+                                <p id="selected-verse-reason" class="text-xs text-stone-400 mt-1"></p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Stage Action Footer -->
+                <div class="pt-5 border-t border-stone-800/80 flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-2 text-xs text-stone-400">
+                        <i data-lucide="info" class="w-3.5 h-3.5 text-sanctuary-gold"></i>
+                        <span id="stage-footer-note">Ready for live projection or study</span>
+                    </div>
+
+                    <div class="flex items-center gap-2.5">
+                        <button id="clear-stage-btn" disabled class="px-3.5 py-2.5 rounded-xl bg-red-950/60 hover:bg-red-900/70 disabled:opacity-40 disabled:pointer-events-none text-red-200 text-xs sm:text-sm font-medium border border-red-800/60 transition flex items-center gap-1.5" title="Hide verse from OBS / NDI overlay">
+                            <i data-lucide="eye-off" class="w-4 h-4"></i>
+                            <span>Hide OBS</span>
+                        </button>
+                        <button id="copy-verse-btn" disabled class="px-4 py-2.5 rounded-xl bg-sanctuary-850 hover:bg-sanctuary-800 disabled:opacity-40 disabled:pointer-events-none text-stone-200 text-xs sm:text-sm font-medium border border-stone-700 transition flex items-center gap-2">
+                            <i data-lucide="copy" class="w-4 h-4 text-sanctuary-gold"></i>
+                            <span>Copy Verse</span>
+                        </button>
+                        <button id="project-stage-btn" disabled class="px-4 py-2.5 rounded-xl bg-sanctuary-gold hover:bg-sanctuary-goldLight disabled:opacity-40 disabled:pointer-events-none text-sanctuary-950 text-xs sm:text-sm font-semibold transition flex items-center gap-2 shadow-md">
+                            <i data-lucide="maximize-2" class="w-4 h-4"></i>
+                            <span>Full Stage</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Selected History Panel -->
+            <section class="glass-panel rounded-2xl p-5 shadow-xl flex-1 flex flex-col">
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="history" class="w-4 h-4 text-sanctuary-gold"></i>
+                        <h2 class="text-sm font-semibold uppercase tracking-wider text-stone-300">Selected History</h2>
+                    </div>
+                    <button id="clear-history-btn" class="text-xs text-stone-400 hover:text-red-400 transition hidden">Clear History</button>
+                </div>
+
+                <div id="history-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 overflow-y-auto max-h-[240px] pr-1">
+                    <div id="history-empty" class="col-span-full py-8 text-center text-xs text-stone-500 border border-dashed border-stone-800 rounded-xl">
+                        Verses you select will be saved here for quick recall during your session.
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- Application Logic -->
+    <script>
+        // Initialize Lucide Icons
+        lucide.createIcons();
+
+        // Gemini API Configuration (Runtime provides API key automatically)
+        const apiKey = "";
+        const GEMINI_MODEL = "gemini-3-flash-preview";
+        const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+
+        // Safe JSON extractor in case model wraps output in markdown fences
+        function safeParseJSON(rawText) {
+            if (!rawText || typeof rawText !== "string") {
+                throw new Error("Empty model response");
+            }
+            const cleaned = rawText
+                .replace(/^```json\s*/i, "")
+                .replace(/^```\s*/i, "")
+                .replace(/\s*```$/i, "")
+                .trim();
+            return JSON.parse(cleaned);
+        }
+
+        // Application State
+        const state = {
+            isListening: false,
+            isQuerying: false,
+            recognition: null,
+            currentTranscript: "",
+            lastSearchedPhrase: "",
+            debounceTimer: null,
+            activeAbortController: null,
+            queryCache: new Map(),
+            matches: [],
+            selectedVerse: null,
+            activeTranslation: "KJV",
+            history: [],
+            obsVisible: false
+        };
+
+        // Cross-window sync channel for OBS Browser Source / NDI Window Capture
+        const obsChannel = typeof BroadcastChannel !== "undefined"
+            ? new BroadcastChannel("scripturevoice_obs_sync")
+            : null;
+
+        function broadcastOBSState(visible) {
+            state.obsVisible = visible;
+            const payload = visible && state.selectedVerse ? {
+                visible: true,
+                reference: state.selectedVerse.reference,
+                translation: state.activeTranslation,
+                text: state.selectedVerse.translationsCache[state.activeTranslation] || state.selectedVerse.translationsCache.KJV
+            } : { visible: false };
+
+            try {
+                localStorage.setItem("scripturevoice_obs_live", JSON.stringify(payload));
+            } catch (e) {}
+
+            if (obsChannel) {
+                obsChannel.postMessage(payload);
+            }
+            renderOBSOverlay(payload);
+        }
+
+        function renderOBSOverlay(payload) {
+            if (!els.obsCard) return;
+            if (!payload || !payload.visible || !payload.text) {
+                els.obsCard.classList.add("hidden");
+                return;
+            }
+            els.obsRef.textContent = payload.reference;
+            els.obsTrans.textContent = payload.translation;
+            els.obsText.textContent = `“${payload.text}”`;
+            els.obsCard.classList.remove("hidden", "obs-slide-enter");
+            void els.obsCard.offsetWidth; // trigger reflow for crisp slide animation
+            els.obsCard.classList.add("obs-slide-enter");
+        }
+
+        // DOM Elements Cache
+        const els = {
+            obsCard: document.getElementById("obs-card"),
+            obsRef: document.getElementById("obs-ref"),
+            obsTrans: document.getElementById("obs-trans"),
+            obsText: document.getElementById("obs-text"),
+            obsOverlayBtn: document.getElementById("obs-overlay-btn"),
+            clearStageBtn: document.getElementById("clear-stage-btn"),
+            toastContainer: document.getElementById("toast-container"),
+            projectionModal: document.getElementById("projection-modal"),
+            closeProjectionBtn: document.getElementById("close-projection-btn"),
+            projVerseText: document.getElementById("proj-verse-text"),
+            projVerseRef: document.getElementById("proj-verse-ref"),
+            projVerseTrans: document.getElementById("proj-verse-trans"),
+            autoSelectToggle: document.getElementById("auto-select-toggle"),
+            statusBadge: document.getElementById("status-badge"),
+            statusDot: document.getElementById("status-dot"),
+            statusText: document.getElementById("status-text"),
+            speechSupportBadge: document.getElementById("speech-support-badge"),
+            micRing: document.getElementById("mic-ring"),
+            micToggleBtn: document.getElementById("mic-toggle-btn"),
+            waveformBars: document.getElementById("waveform-bars"),
+            micHelperText: document.getElementById("mic-helper-text"),
+            clearTranscriptBtn: document.getElementById("clear-transcript-btn"),
+            liveTranscriptBox: document.getElementById("live-transcript-box"),
+            manualSearchForm: document.getElementById("manual-search-form"),
+            manualQuoteInput: document.getElementById("manual-quote-input"),
+            samplePromptBtns: document.querySelectorAll(".sample-prompt-btn"),
+            matchesCountLabel: document.getElementById("matches-count-label"),
+            matchesLoading: document.getElementById("matches-loading"),
+            matchesList: document.getElementById("matches-list"),
+            transBtns: document.querySelectorAll(".trans-btn"),
+            stageEmptyState: document.getElementById("stage-empty-state"),
+            stageVerseContainer: document.getElementById("stage-verse-container"),
+            selectedVerseText: document.getElementById("selected-verse-text"),
+            selectedVerseRef: document.getElementById("selected-verse-ref"),
+            selectedVerseTransBadge: document.getElementById("selected-verse-trans-badge"),
+            selectedVerseReason: document.getElementById("selected-verse-reason"),
+            stageFooterNote: document.getElementById("stage-footer-note"),
+            copyVerseBtn: document.getElementById("copy-verse-btn"),
+            projectStageBtn: document.getElementById("project-stage-btn"),
+            clearHistoryBtn: document.getElementById("clear-history-btn"),
+            historyList: document.getElementById("history-list")
+        };
+
+        // Toast Notification Helper (Replaces alert)
+        function showToast(message, type = "info") {
+            const toast = document.createElement("div");
+            const colors = {
+                success: "bg-emerald-950/95 border-emerald-700/80 text-emerald-100",
+                error: "bg-red-950/95 border-red-700/80 text-red-100",
+                info: "bg-sanctuary-850/95 border-sanctuary-gold/40 text-stone-100"
+            };
+            toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs sm:text-sm font-medium backdrop-blur-md transition-all duration-300 ${colors[type] || colors.info}`;
+            toast.textContent = message;
+            els.toastContainer.appendChild(toast);
+
+            setTimeout(() => {
+                toast.classList.add("opacity-0", "translate-y-2");
+                setTimeout(() => toast.remove(), 300);
+            }, 3400);
+        }
+
+        // Update Top Status Pill
+        function setStatus(mode, label) {
+            if (!els.statusText || !els.statusDot) return;
+            els.statusText.textContent = label;
+            els.statusDot.className = "w-2 h-2 rounded-full";
+            if (mode === "listening") {
+                els.statusDot.classList.add("bg-emerald-400", "animate-ping");
+            } else if (mode === "searching") {
+                els.statusDot.classList.add("bg-sanctuary-gold", "animate-pulse");
+            } else if (mode === "error") {
+                els.statusDot.classList.add("bg-red-500");
+            } else {
+                els.statusDot.classList.add("bg-stone-500");
+            }
+        }
+
+        // Utility: Fast Abortable Fetch with Lightweight Retry
+        async function fetchGeminiWithRetry(payload, signal, maxRetries = 2) {
+            let delay = 400;
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                try {
+                    const response = await fetch(GEMINI_ENDPOINT, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload),
+                        signal
+                    });
+                    if (!response.ok) {
+                        const errBody = await response.text().catch(() => "");
+                        throw new Error(`HTTP ${response.status}${errBody ? `: ${errBody.slice(0, 120)}` : ""}`);
+                    }
+                    return await response.json();
+                } catch (err) {
+                    if (err.name === "AbortError") throw err;
+                    if (attempt === maxRetries) throw err;
+                    await new Promise(res => setTimeout(res, delay));
+                    delay *= 2;
+                }
+            }
+        }
+
+        // Initialize Web Speech API (Tuned for ultra-low-latency streaming)
+        function initSpeechRecognition() {
+            try {
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (!SpeechRecognition) {
+                    els.speechSupportBadge.textContent = "Browser Mic Unsupported";
+                    els.speechSupportBadge.classList.add("text-amber-400");
+                    els.micHelperText.textContent = "Speech API unavailable in this browser. Use text input or sample prompts below.";
+                    return;
+                }
+
+                els.speechSupportBadge.textContent = "Fast-Stream Mic Ready";
+                const recognition = new SpeechRecognition();
+                recognition.continuous = true;
+                recognition.interimResults = true;
+                recognition.maxAlternatives = 1;
+                recognition.lang = "en-US";
+
+                recognition.onstart = () => {
+                    state.isListening = true;
+                    updateMicUI(true);
+                    setStatus("listening", "Listening (Fast)...");
+                };
+
+                recognition.onresult = (event) => {
+                    let interimTranscript = "";
+                    let finalTranscript = "";
+
+                    for (let i = event.resultIndex; i < event.results.length; ++i) {
+                        const transcript = event.results[i][0].transcript;
+                        if (event.results[i].isFinal) {
+                            finalTranscript += transcript;
+                        } else {
+                            interimTranscript += transcript;
+                        }
+                    }
+
+                    // Keep only the latest 18 words so rolling speech doesn't bog down matching
+                    const trimRollingWindow = (str) => str.trim().split(/\s+/).slice(-18).join(" ");
+
+                    if (finalTranscript) {
+                        const cleanFinal = trimRollingWindow(finalTranscript);
+                        state.currentTranscript = cleanFinal;
+                        renderTranscript(cleanFinal, false);
+                        clearTimeout(state.debounceTimer);
+                        triggerScriptureSearch(cleanFinal);
+                    } else if (interimTranscript) {
+                        const cleanInterim = trimRollingWindow(interimTranscript);
+                        renderTranscript(cleanInterim, true);
+                        const wordCount = cleanInterim.split(/\s+/).length;
+                        // Trigger after just 3 words with a fast 350ms pause detection!
+                        if (wordCount >= 3) {
+                            clearTimeout(state.debounceTimer);
+                            state.debounceTimer = setTimeout(() => {
+                                triggerScriptureSearch(cleanInterim);
+                            }, 350);
+                        }
+                    }
+                };
+
+                recognition.onerror = (event) => {
+                    if (event.error === "no-speech" || event.error === "aborted") return;
+                    if (event.error === "not-allowed") {
+                        showToast("Microphone permission denied. Use manual input or sample prompts.", "error");
+                        stopListening();
+                        setStatus("error", "Mic Blocked");
+                    } else {
+                        showToast(`Voice recognition notice: ${event.error}`, "info");
+                    }
+                };
+
+                recognition.onend = () => {
+                    // Instant zero-delay restart for continuous live listening
+                    if (state.isListening) {
+                        try {
+                            recognition.start();
+                        } catch (e) {
+                            setTimeout(() => {
+                                if (state.isListening) {
+                                    try { recognition.start(); } catch (_) {}
+                                }
+                            }, 80);
+                        }
+                    } else {
+                        updateMicUI(false);
+                        if (!state.isQuerying) setStatus("standby", "Standby");
+                    }
+                };
+
+                state.recognition = recognition;
+            } catch (err) {
+                console.error("Speech recognition setup error:", err);
+                els.speechSupportBadge.textContent = "Mic Init Error";
+                els.micHelperText.textContent = "Could not initialize voice capture. Use manual input or sample prompts.";
+            }
+        }
+
+        function startListening() {
+            if (!state.recognition) {
+                showToast("Voice recognition is not supported in this browser. Please use text input or sample prompts.", "error");
+                return;
+            }
+            if (state.isListening) return;
+            state.isListening = true;
+            try {
+                state.recognition.start();
+            } catch (err) {
+                console.warn("Speech start notice:", err);
+            }
+        }
+
+        // Core AI Function: Ultra-Fast Top 3 Scripture Lookup with Caching & AbortControl
+        async function triggerScriptureSearch(spokenQuery) {
+            const cleanQuery = spokenQuery.trim();
+            const normalizedKey = cleanQuery.toLowerCase();
+            if (!cleanQuery || cleanQuery.length < 4 || normalizedKey === state.lastSearchedPhrase) return;
+
+            state.lastSearchedPhrase = normalizedKey;
+            clearTimeout(state.debounceTimer);
+
+            // Instant cache hit check (0ms latency)
+            if (state.queryCache.has(normalizedKey)) {
+                state.matches = state.queryCache.get(normalizedKey);
+                renderMatchesList();
+                if (els.autoSelectToggle.checked && state.matches.length > 0) {
+                    selectVerse(state.matches[0], false);
+                }
+                return;
+            }
+
+            // Cancel any slower in-flight request when newer speech arrives
+            if (state.activeAbortController) {
+                state.activeAbortController.abort();
+            }
+            const controller = new AbortController();
+            state.activeAbortController = controller;
+
+            state.isQuerying = true;
+            setStatus("searching", "Matching...");
+            if (state.matches.length === 0) {
+                els.matchesLoading.classList.remove("hidden");
+                els.matchesList.classList.add("hidden");
+            }
+            els.matchesCountLabel.textContent = "Fast matching...";
+
+            const systemInstruction = `Return the top 3 closest Bible verses for the spoken quote or reference. Be fast and concise: short 5-word reason, accurate KJV and NIV text.`;
+
+            const payload = {
+                contents: [{
+                    parts: [{ text: `Quote: "${cleanQuery}"` }]
+                }],
+                systemInstruction: {
+                    parts: [{ text: systemInstruction }]
+                },
+                generationConfig: {
+                    temperature: 0.1,
+                    thinkingConfig: { thinkingBudget: 0 },
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "ARRAY",
+                        items: {
+                            type: "OBJECT",
+                            properties: {
+                                reference: { type: "STRING" },
+                                kjvText: { type: "STRING" },
+                                nivText: { type: "STRING" },
+                                confidence: { type: "INTEGER" },
+                                reason: { type: "STRING" }
+                            },
+                            required: ["reference", "kjvText", "nivText", "confidence", "reason"],
+                            propertyOrdering: ["reference", "kjvText", "nivText", "confidence", "reason"]
+                        }
+                    }
+                }
+            };
+
+            try {
+                const result = await fetchGeminiWithRetry(payload, controller.signal);
+                const rawJson = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (!rawJson) throw new Error("Empty response from AI");
+
+                const parsedMatches = safeParseJSON(rawJson);
+                if (!Array.isArray(parsedMatches)) {
+                    throw new Error("Unexpected response format from AI");
+                }
+                const formatted = parsedMatches.slice(0, 3).map(m => ({
+                    reference: m.reference || "Unknown Reference",
+                    confidence: Math.min(100, Math.max(1, Number(m.confidence) || 80)),
+                    reason: m.reason || "Closest scripture match",
+                    translationsCache: {
+                        KJV: m.kjvText || "",
+                        NIV: m.nivText || m.kjvText || ""
+                    }
+                }));
+
+                state.queryCache.set(normalizedKey, formatted);
+                state.matches = formatted;
+                renderMatchesList();
+
+                // Auto-select top match if enabled
+                if (els.autoSelectToggle.checked && state.matches.length > 0) {
+                    selectVerse(state.matches[0], false);
+                }
+            } catch (error) {
+                if (error.name === "AbortError") return; // Superseded by newer speech
+                console.error("Scripture match error:", error);
+                showToast(`Scripture lookup failed: ${error.message || "Please try again."}`, "error");
+                els.matchesCountLabel.textContent = "Error";
+            } finally {
+                if (state.activeAbortController === controller) {
+                    state.isQuerying = false;
+                    els.matchesLoading.classList.add("hidden");
+                    els.matchesList.classList.remove("hidden");
+                    setStatus(state.isListening ? "listening" : "standby", state.isListening ? "Listening (Fast)..." : "Standby");
+                }
+            }
+        }
+
+        function stopListening() {
+            state.isListening = false;
+            if (state.recognition) {
+                try {
+                    state.recognition.stop();
+                } catch (err) {}
+            }
+            updateMicUI(false);
+            if (!state.isQuerying) setStatus("standby", "Standby");
+        }
+
+        function updateMicUI(active) {
+            if (active) {
+                els.micRing.classList.remove("hidden");
+                els.waveformBars.classList.remove("opacity-30");
+                els.waveformBars.classList.add("opacity-100");
+                els.micHelperText.textContent = "Listening live... speak a verse or paraphrase";
+                els.micToggleBtn.classList.add("ring-4", "ring-sanctuary-gold/40");
+            } else {
+                els.micRing.classList.add("hidden");
+                els.waveformBars.classList.remove("opacity-100");
+                els.waveformBars.classList.add("opacity-30");
+                els.micHelperText.textContent = "Tap microphone and quote or paraphrase any scripture";
+                els.micToggleBtn.classList.remove("ring-4", "ring-sanctuary-gold/40");
+            }
+        }
+
+        function renderTranscript(text, isInterim) {
+            if (!text) {
+                els.liveTranscriptBox.innerHTML = `<span class="text-stone-500 not-italic">Spoken words will appear here automatically...</span>`;
+                return;
+            }
+            els.liveTranscriptBox.innerHTML = isInterim
+                ? `<span class="text-stone-400">"${escapeHTML(text)}..."</span>`
+                : `<span class="text-sanctuary-goldLight font-medium not-italic">"${escapeHTML(text)}"</span>`;
+        }
+
+        // Render Ranked Candidate Matches
+        function renderMatchesList() {
+            els.matchesList.innerHTML = "";
+            els.matchesCountLabel.textContent = `${state.matches.length} found`;
+
+            if (state.matches.length === 0) {
+                els.matchesList.innerHTML = `<div class="p-4 text-center text-sm text-stone-400">No close verses found. Try rephrasing.</div>`;
+                return;
+            }
+
+            state.matches.forEach((match, idx) => {
+                const isSelected = state.selectedVerse && state.selectedVerse.reference === match.reference;
+                const previewText = match.translationsCache[state.activeTranslation] || match.translationsCache.KJV || match.translationsCache.NIV;
+
+                const card = document.createElement("button");
+                card.type = "button";
+                card.className = `w-full text-left p-3.5 rounded-xl border transition-all duration-150 group ${
+                    isSelected
+                        ? "bg-sanctuary-gold/15 border-sanctuary-gold shadow-md"
+                        : "bg-sanctuary-900/90 hover:bg-sanctuary-850 border-stone-800 hover:border-stone-700"
+                }`;
+
+                const badgeColor = match.confidence >= 85
+                    ? "bg-emerald-950 text-emerald-300 border-emerald-700/60"
+                    : match.confidence >= 65
+                        ? "bg-sanctuary-gold/15 text-sanctuary-goldLight border-sanctuary-gold/40"
+                        : "bg-stone-800 text-stone-300 border-stone-700";
+
+                card.innerHTML = `
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-mono text-stone-500">#${idx + 1}</span>
+                            <span class="font-bold text-sm ${isSelected ? "text-sanctuary-goldLight" : "text-stone-100 group-hover:text-sanctuary-gold"} transition">
+                                ${escapeHTML(match.reference)}
+                            </span>
+                        </div>
+                        <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border ${badgeColor}">
+                            ${match.confidence}% match
+                        </span>
+                    </div>
+                    <p class="text-xs text-stone-300 line-clamp-2 font-serif text-sm leading-snug mb-1.5">
+                        "${escapeHTML(previewText)}"
+                    </p>
+                    <p class="text-[11px] text-stone-400 flex items-center gap-1">
+                        <i data-lucide="check-circle-2" class="w-3 h-3 text-sanctuary-gold shrink-0"></i>
+                        <span class="truncate">${escapeHTML(match.reason)}</span>
+                    </p>
+                `;
+
+                card.addEventListener("click", () => selectVerse(match, true));
+                els.matchesList.appendChild(card);
+            });
+
+            lucide.createIcons();
+        }
+
+        // Select a Verse into the Prominent Presentation Stage
+        async function selectVerse(verseObj, manualClick = true) {
+            state.selectedVerse = verseObj;
+            renderMatchesList(); // Highlight selected card
+
+            // Show Stage UI
+            els.stageEmptyState.classList.add("hidden");
+            els.stageVerseContainer.classList.remove("hidden");
+            els.copyVerseBtn.disabled = false;
+            els.projectStageBtn.disabled = false;
+            els.clearStageBtn.disabled = false;
+
+            els.selectedVerseRef.textContent = verseObj.reference;
+            els.selectedVerseReason.textContent = verseObj.reason;
+
+            // Add to Selected History (avoid duplicate consecutive entries)
+            addToHistory(verseObj);
+
+            // Load active translation & broadcast to OBS / NDI overlay
+            await updateStageTranslation(state.activeTranslation);
+
+            if (manualClick) {
+                showToast(`Live on Stage & OBS: ${verseObj.reference}`, "success");
+            }
+        }
+
+        // Switch Translation on Selected Verse (Uses cache or fetches ESV/NLT via Gemini)
+        async function updateStageTranslation(targetTrans) {
+            state.activeTranslation = targetTrans;
+
+            // Update button active states
+            els.transBtns.forEach(btn => {
+                if (btn.dataset.trans === targetTrans) {
+                    btn.className = "trans-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-sanctuary-gold text-sanctuary-950";
+                } else {
+                    btn.className = "trans-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-stone-400 hover:text-stone-100";
+                }
+            });
+
+            if (!state.selectedVerse) return;
+
+            els.selectedVerseTransBadge.textContent = targetTrans;
+
+            // Check if translation is already cached on this verse object
+            if (state.selectedVerse.translationsCache[targetTrans]) {
+                const verseText = state.selectedVerse.translationsCache[targetTrans];
+                displayVerseOnStage(verseText, state.selectedVerse.reference, targetTrans);
+                return;
+            }
+
+            // Otherwise fetch requested translation (e.g., ESV or NLT) from Gemini
+            els.selectedVerseText.classList.add("opacity-40");
+            els.stageFooterNote.textContent = `Translating ${state.selectedVerse.reference} into ${targetTrans}...`;
+
+            const payload = {
+                contents: [{
+                    parts: [{
+                        text: `Provide the exact Bible verse text for ${state.selectedVerse.reference} in the ${targetTrans} translation. Return only the verse text without verse numbers or extra commentary.`
+                    }]
+                }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            verseText: { type: "STRING" }
+                        },
+                        required: ["verseText"]
+                    }
+                }
+            };
+
+            try {
+                const result = await fetchGeminiWithRetry(payload);
+                const rawJson = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                const parsed = safeParseJSON(rawJson);
+                if (parsed?.verseText) {
+                    state.selectedVerse.translationsCache[targetTrans] = parsed.verseText.trim();
+                    displayVerseOnStage(parsed.verseText.trim(), state.selectedVerse.reference, targetTrans);
+                }
+            } catch (err) {
+                console.error("Translation error:", err);
+                showToast(`Could not load ${targetTrans} translation.`, "error");
+            } finally {
+                els.selectedVerseText.classList.remove("opacity-40");
+                els.stageFooterNote.textContent = "Ready for live projection or study";
+            }
+        }
+
+        function displayVerseOnStage(text, reference, translation) {
+            els.selectedVerseText.textContent = text;
+            els.selectedVerseRef.textContent = reference;
+            els.selectedVerseTransBadge.textContent = translation;
+
+            // Also sync fullscreen projection modal
+            els.projVerseText.textContent = `“${text}”`;
+            els.projVerseRef.textContent = reference;
+            els.projVerseTrans.textContent = translation;
+
+            // Push live update to OBS / NDI transparent lower-third overlay
+            broadcastOBSState(true);
+        }
+
+        // Manage Selected History
+        function addToHistory(verseObj) {
+            // Remove if already exists so it moves to top
+            state.history = state.history.filter(item => item.reference !== verseObj.reference);
+            state.history.unshift(verseObj);
+            if (state.history.length > 12) state.history.pop();
+            renderHistory();
+        }
+
+        function renderHistory() {
+            if (state.history.length === 0) {
+                els.historyList.innerHTML = `
+                    <div class="col-span-full py-8 text-center text-xs text-stone-500 border border-dashed border-stone-800 rounded-xl">
+                        Verses you select will be saved here for quick recall during your session.
+                    </div>`;
+                els.clearHistoryBtn.classList.add("hidden");
+                return;
+            }
+
+            els.clearHistoryBtn.classList.remove("hidden");
+            els.historyList.innerHTML = "";
+
+            state.history.forEach(item => {
+                const snippet = item.translationsCache[state.activeTranslation] || item.translationsCache.KJV || item.translationsCache.NIV;
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "text-left p-3 rounded-xl bg-sanctuary-900/90 hover:bg-sanctuary-850 border border-stone-800 hover:border-sanctuary-gold/50 transition flex flex-col justify-between gap-1";
+                btn.innerHTML = `
+                    <div class="flex items-center justify-between w-full">
+                        <span class="text-xs font-bold text-sanctuary-gold">${escapeHTML(item.reference)}</span>
+                        <span class="text-[10px] text-stone-500">${state.activeTranslation}</span>
+                    </div>
+                    <p class="text-xs text-stone-300 line-clamp-1 font-serif">${escapeHTML(snippet)}</p>
+                `;
+                btn.addEventListener("click", () => selectVerse(item, true));
+                els.historyList.appendChild(btn);
+            });
+        }
+
+        // Clipboard Copy Helper (Uses execCommand fallback per iframe reliability)
+        function copySelectedVerse() {
+            if (!state.selectedVerse) return;
+            const text = state.selectedVerse.translationsCache[state.activeTranslation] || state.selectedVerse.translationsCache.KJV;
+            const formatted = `"${text}" — ${state.selectedVerse.reference} (${state.activeTranslation})`;
+
+            const textarea = document.createElement("textarea");
+            textarea.value = formatted;
+            textarea.style.position = "fixed";
+            textarea.style.opacity = "0";
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand("copy");
+                showToast(`Copied ${state.selectedVerse.reference} (${state.activeTranslation}) to clipboard`, "success");
+            } catch (err) {
+                showToast("Failed to copy verse.", "error");
+            } finally {
+                document.body.removeChild(textarea);
+            }
+        }
+
+        // Escape HTML helper
+        function escapeHTML(str) {
+            if (!str) return "";
+            return str.replace(/[&<>"']/g, m => ({
+                "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+            }[m]));
+        }
+
+        // Event Listeners
+        els.micToggleBtn.addEventListener("click", () => {
+            if (state.isListening) {
+                stopListening();
+            } else {
+                startListening();
+            }
+        });
+
+        els.clearTranscriptBtn.addEventListener("click", () => {
+            state.currentTranscript = "";
+            renderTranscript("", false);
+        });
+
+        els.manualSearchForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            const val = els.manualQuoteInput.value.trim();
+            if (!val) return;
+            state.currentTranscript = val;
+            renderTranscript(val, false);
+            triggerScriptureSearch(val);
+        });
+
+        els.samplePromptBtns.forEach(btn => {
+            btn.addEventListener("click", () => {
+                const quote = btn.dataset.quote;
+                els.manualQuoteInput.value = quote;
+                state.currentTranscript = quote;
+                renderTranscript(quote, false);
+                triggerScriptureSearch(quote);
+            });
+        });
+
+        els.transBtns.forEach(btn => {
+            btn.addEventListener("click", () => {
+                updateStageTranslation(btn.dataset.trans);
+                renderMatchesList();
+                renderHistory();
+            });
+        });
+
+        els.copyVerseBtn.addEventListener("click", copySelectedVerse);
+
+        els.clearStageBtn.addEventListener("click", () => {
+            broadcastOBSState(false);
+            showToast("Cleared verse from OBS / NDI overlay", "info");
+        });
+
+        els.obsOverlayBtn.addEventListener("click", () => {
+            const url = new URL(window.location.href);
+            url.searchParams.set("overlay", "1");
+            const overlayUrl = url.toString();
+
+            // Copy overlay URL to clipboard for instant OBS Browser Source paste
+            const textarea = document.createElement("textarea");
+            textarea.value = overlayUrl;
+            textarea.style.position = "fixed";
+            textarea.style.opacity = "0";
+            document.body.appendChild(textarea);
+            textarea.select();
+            try { document.execCommand("copy"); } catch (e) {}
+            document.body.removeChild(textarea);
+
+            // Open clean popup window (ready for OBS Window Capture or NDI Screen Capture)
+            window.open(overlayUrl, "ScriptureVoiceOBSOverlay", "width=1280,height=320,menubar=no,toolbar=no,location=no,status=no");
+            showToast("OBS/NDI Overlay opened & URL copied! Add as OBS Browser Source or Window Capture.", "success");
+        });
+
+        els.projectStageBtn.addEventListener("click", () => {
+            if (!state.selectedVerse) return;
+            els.projectionModal.classList.remove("hidden");
+            els.projectionModal.classList.add("flex");
+        });
+
+        els.closeProjectionBtn.addEventListener("click", () => {
+            els.projectionModal.classList.add("hidden");
+            els.projectionModal.classList.remove("flex");
+        });
+
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && !els.projectionModal.classList.contains("hidden")) {
+                els.projectionModal.classList.add("hidden");
+                els.projectionModal.classList.remove("flex");
+            }
+        });
+
+        els.clearHistoryBtn.addEventListener("click", () => {
+            state.history = [];
+            renderHistory();
+            showToast("Session history cleared", "info");
+        });
+
+        // Boot App on Window Load
+        window.onload = () => {
+            const params = new URLSearchParams(window.location.search);
+            const isOverlayMode = params.get("overlay") === "1";
+
+            if (isOverlayMode) {
+                document.documentElement.classList.remove("dark");
+                document.body.classList.add("obs-overlay-mode");
+
+                // Load any active verse from storage immediately
+                try {
+                    const saved = JSON.parse(localStorage.getItem("scripturevoice_obs_live") || "null");
+                    if (saved) renderOBSOverlay(saved);
+                } catch (e) {}
+
+                // Listen for real-time verse updates from the main controller window
+                if (obsChannel) {
+                    obsChannel.onmessage = (event) => renderOBSOverlay(event.data);
+                }
+                window.addEventListener("storage", (event) => {
+                    if (event.key === "scripturevoice_obs_live" && event.newValue) {
+                        try { renderOBSOverlay(JSON.parse(event.newValue)); } catch (e) {}
+                    }
+                });
+                return; // Skip mic & heavy UI initialization in lightweight overlay mode
+            }
+
+            try {
+                if (typeof lucide !== "undefined" && lucide.createIcons) {
+                    lucide.createIcons();
+                }
+            } catch (err) {
+                console.warn("Lucide icon rendering skipped:", err);
+            }
+            initSpeechRecognition();
+        };
+    </script>
+</body>
+</html>
